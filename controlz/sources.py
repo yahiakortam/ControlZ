@@ -90,8 +90,9 @@ class Sources:
         with self.h.db:
             self.h.record_changes(changes, str(root), 'config' if config else prefix)
             self.h.db.execute('INSERT OR REPLACE INTO inventories VALUES (?,?,?)', (source, json.dumps(new), time.time()))
-        self.h.set_coverage(source, 'partial' if config and any(not x.get('blob') for x in new.values()) else 'protected',
-                            f'{len(new)} configuration files captured' if config else f'{len(new)} items inventoried · history only')
+        count = len(new)
+        self.h.set_coverage(source, ('partial' if any(not x.get('blob') for x in new.values()) else 'protected') if config else 'watching',
+                            f'{count} configuration {"file" if count == 1 else "files"} captured' if config else f'{count} {"item" if count == 1 else "items"} inventoried · history only')
 
     def refresh(self):
         if not self.h.options()['inventories'] or self.h.paused:

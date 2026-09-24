@@ -339,6 +339,8 @@ r.execute(sys.argv[2])
         db.close()
         h = History(folder)
         self.assertEqual(h.state()['events'], [])
+        self.assertTrue((folder / 'history-v1-backup.sqlite3').exists())
+        self.assertEqual(h.db.execute('PRAGMA user_version').fetchone()[0], 2)
         h.db.close()
 
 if __name__ == '__main__':

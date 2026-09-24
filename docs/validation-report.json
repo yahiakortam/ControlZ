@@ -1,20 +1,20 @@
 {
-  "duration_seconds": 62.687,
-  "cycles": 23,
-  "restored_files_verified": 920,
-  "process_cpu_seconds": 13.007,
-  "max_rss_bytes": 46596096,
-  "mean_deletion_detection_seconds": 0.878,
-  "max_deletion_detection_seconds": 0.92,
-  "stored_bytes": 486939,
-  "versions_verified": 921,
+  "duration_seconds": 122.338,
+  "cycles": 44,
+  "restored_files_verified": 1760,
+  "process_cpu_seconds": 34.913,
+  "max_rss_bytes": 55590912,
+  "mean_deletion_detection_seconds": 0.89,
+  "max_deletion_detection_seconds": 0.94,
+  "stored_bytes": 932332,
+  "versions_verified": 1761,
   "metrics": {
-    "scans": 93,
-    "scan_seconds": 2.577211998970597,
-    "last_scan_seconds": 0.0357,
-    "events_recorded": 2921,
+    "scans": 177,
+    "scan_seconds": 5.826903136985493,
+    "last_scan_seconds": 0.0477,
+    "events_recorded": 5588,
     "capture_failures": 0,
-    "started": 1790272617.914033
+    "started": 1790288434.506123
   },
   "scope": "Disposable local workload, native FSEvents, not a battery or long-term production claim"
 }

@@ -69,6 +69,15 @@ class History:
         self.lock = threading.RLock()
         self.db = sqlite3.connect(self.home / 'history.sqlite3', check_same_thread=False)
         self.db.execute('PRAGMA journal_mode=WAL')
+        existing = {r[1] for r in self.db.execute('PRAGMA table_info(events)')}
+        backup_path = self.home / 'history-v1-backup.sqlite3'
+        if existing and 'action_id' not in existing and not backup_path.exists():
+            backup = sqlite3.connect(backup_path)
+            try:
+                self.db.backup(backup)
+            finally:
+                backup.close()
+            os.chmod(backup_path, 0o600)
         self.db.executescript('''
         CREATE TABLE IF NOT EXISTS roots(path TEXT PRIMARY KEY, state TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY, time REAL, root TEXT, kind TEXT,
@@ -85,6 +94,11 @@ class History:
         for name, kind in [('action_id', 'TEXT'), ('source', "TEXT DEFAULT 'files'"), ('expired', 'INTEGER DEFAULT 0')]:
             if name not in columns:
                 self.db.execute(f'ALTER TABLE events ADD COLUMN {name} {kind}')
+        legacy_groups = {}
+        for event_id, occurred, root, kind in self.db.execute('SELECT id,time,root,kind FROM events WHERE action_id IS NULL').fetchall():
+            group = legacy_groups.setdefault((occurred, root, kind), uuid.uuid4().hex)
+            self.db.execute('UPDATE events SET action_id=? WHERE id=?', (group, event_id))
+        self.db.execute('PRAGMA user_version=2')
         self.db.commit()
         self.settings = {r[0]: json.loads(r[1]) for r in self.db.execute('SELECT key,value FROM settings')}
         self.store = VersionStore(self.blobs)
@@ -320,16 +334,20 @@ class History:
                 changes.append(('modified', a, b))
         return changes
 
-    def decode_event(self, r):
+    def decode_event(self, r, detailed=True):
         e = dict(id=r[0], time=r[1], root=r[2], kind=r[3], before=json.loads(r[4]),
                  after=json.loads(r[5]), done=bool(r[6]), result=r[7], action_id=r[8] or r[0], source=r[9] or 'files', expired=bool(r[10]))
+        if not detailed:
+            for side in ('before', 'after'):
+                if e[side]:
+                    e[side].pop('tree', None)
         a = e['before'] or {}
         e['recoverable'] = not e['done'] and not e['expired'] and e['kind'] in ('deleted', 'modified', 'moved', 'renamed') and (a.get('dir') or self.store.has(a.get('blob')))
         return e
 
     def events(self, limit=5000):
         with self.lock:
-            return [self.decode_event(r) for r in self.db.execute('SELECT * FROM events ORDER BY time DESC, rowid DESC LIMIT ?', (limit,))]
+            return [self.decode_event(r, detailed=False) for r in self.db.execute('SELECT * FROM events ORDER BY time DESC, rowid DESC LIMIT ?', (limit,))]
 
     def event(self, event_id):
         with self.lock:

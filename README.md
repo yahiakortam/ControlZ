@@ -110,7 +110,7 @@ packaging layout for distribution. The app icon is included; regenerate with
 `scripts/make_icon.py`, then `iconutil -c icns build/ControlZ.iconset -o controlz/ControlZ.icns`.
 
 Data lives under `~/Library/Application Support/ControlZ/`, protected by directory
-mode `0700` and version/chunk mode `0600`. SQLite uses WAL transactions. One app
+mode `0700` and version/chunk mode `0600`. SQLite uses WAL transactions. Upgrading a v1 database first saves a private `history-v1-backup.sqlite3` copy; existing raw recovery files remain readable. One app
 instance is permitted per data directory. `CONTROLZ_DATA_DIR` selects a disposable
 location for development; such windows are labeled **Validation**. Quit before
 manually removing data; removal permanently discards recovery history.

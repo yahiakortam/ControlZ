@@ -83,7 +83,7 @@ def investigate(history, start, end, path=''):
         raise ValueError('Choose a valid window of at most one year')
     with history.lock:
         rows = history.db.execute('SELECT * FROM events WHERE time>=? AND time<=? ORDER BY time DESC LIMIT 20000', (start, end)).fetchall()
-        events = [history.decode_event(r) for r in rows]
+        events = [history.decode_event(r, detailed=False) for r in rows]
     if path.strip():
         events = [e for e in events if path.lower() in str([(e['before'] or {}).get('path'), (e['after'] or {}).get('path')]).lower()]
     actions = summarize(events)

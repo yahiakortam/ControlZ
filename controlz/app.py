@@ -19,6 +19,7 @@ from .monitor import Monitor
 from .coverage import discover
 from .recovery import Recovery
 from .intelligence import compare, investigate
+from .sources import Sources
 
 HOME = Path(os.environ.get('CONTROLZ_DATA_DIR', str(Path.home() / 'Library/Application Support/ControlZ')))
 
@@ -29,7 +30,13 @@ class Delegate(NSObject):
         self.recovery = Recovery(self.history)
         self.cached_state = self.history.state()
         self.enrollment = {}
-        self.monitor = Monitor(self.history)
+        self.discovery_home = os.environ.get('CONTROLZ_DISCOVERY_HOME')
+        if self.discovery_home:
+            home = Path(self.discovery_home)
+            sources = Sources(self.history, home, [home / 'Applications'], [home / 'Cellar'])
+            self.monitor = Monitor(self.history, sources)
+        else:
+            self.monitor = Monitor(self.history)
         self.monitor.start()
         self.jobs = threading.Lock()
         menu = NSMenu.alloc().init()
@@ -154,7 +161,7 @@ class Delegate(NSObject):
                     elif command == 'recover':
                         result = self.history.recover(payload['event'])
                     elif command == 'discover':
-                        result = discover()
+                        result = discover(self.discovery_home)
                     elif command == 'protect_mac':
                         result = self.protect_mac(payload.get('paths', []))
                     elif command == 'configure':
@@ -199,7 +206,7 @@ class Delegate(NSObject):
 
     @objc.python_method
     def protect_mac(self, paths):
-        allowed = {x['path'] for x in discover() if x['available']}
+        allowed = {x['path'] for x in discover(self.discovery_home) if x['available']}
         if any(p not in allowed for p in paths):
             raise ValueError('Choose folders from the current discovery list')
         results = []
