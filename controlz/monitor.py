@@ -16,6 +16,7 @@ class Monitor(FileSystemEventHandler):
         self.watches = {}
         self.inventory_watches = {}
         self.dirty = set()
+        self.changed_paths = {}
         self.inventory_dirty = False
         self.condition = threading.Condition()
         self.stopping = False
@@ -56,6 +57,8 @@ class Monitor(FileSystemEventHandler):
         roots = self.history.roots()
         with self.condition:
             self.dirty.update(roots)
+            for root in roots:
+                self.changed_paths[root] = {root}
             self.inventory_dirty = self.history.options()['inventories']
             self.condition.notify()
 
@@ -70,6 +73,7 @@ class Monitor(FileSystemEventHandler):
                         if any(part in EXCLUDED or part.startswith(('.controlz-', '.env.')) for part in relative):
                             continue
                         self.dirty.add(root)
+                        self.changed_paths.setdefault(root, set()).add(p)
                         relevant = True
             if self.history.options()['inventories'] and any(self.sources.relevant(p) for p in paths):
                 self.inventory_dirty = True
@@ -91,13 +95,14 @@ class Monitor(FileSystemEventHandler):
                 while time.monotonic() - self.last_event < 0.8 and time.monotonic() < deadline and not self.stopping:
                     self.condition.wait(timeout=0.4)
                 roots, inventories = self.dirty.copy(), self.inventory_dirty
+                paths = {r: self.changed_paths.pop(r, None) for r in roots}
                 self.dirty.clear()
                 self.inventory_dirty = False
             for root in roots:
                 if self.stopping:
                     return
                 try:
-                    self.history.reconcile(root)
+                    self.history.reconcile(root, paths.get(root))
                 except Exception as e:
                     self.history.warning = f'Monitoring error: {e}'
             try:

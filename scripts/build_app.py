@@ -34,8 +34,8 @@ for path in venv_site.iterdir():
 shutil.copytree(root / 'controlz', resources / 'controlz', dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__'))
 with open(contents / 'Info.plist', 'wb') as f:
     plistlib.dump({'CFBundleName':'ControlZ', 'CFBundleDisplayName':'ControlZ',
-                  'CFBundleIdentifier':'local.controlz.desktop', 'CFBundleVersion':'1',
-                  'CFBundleShortVersionString':'0.1.0','CFBundlePackageType':'APPL',
+                  'CFBundleIdentifier':'local.controlz.desktop', 'CFBundleVersion':'2',
+                  'CFBundleShortVersionString':'0.2.0','CFBundlePackageType':'APPL',
                   'CFBundleExecutable':'ControlZ','CFBundleIconFile':'ControlZ.icns','NSHighResolutionCapable':True,
                   'LSMinimumSystemVersion':'12.0',
                   'NSDocumentsFolderUsageDescription':'ControlZ saves local recovery copies in folders you choose.',

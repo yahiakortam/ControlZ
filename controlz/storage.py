@@ -83,7 +83,7 @@ class VersionStore:
         return key
 
     def has(self, key):
-        return bool(key) and len(key) == 64 and (self.home / key).is_file()
+        return isinstance(key, str) and len(key) == 64 and all(c in '0123456789abcdef' for c in key) and (self.home / key).is_file()
 
     def read(self, key):
         if not self.has(key):

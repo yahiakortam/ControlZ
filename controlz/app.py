@@ -63,7 +63,7 @@ class Delegate(NSObject):
         self.window = NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(
             NSMakeRect(0, 0, 1200, 800), NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
             NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable, NSBackingStoreBuffered, False)
-        self.window.setTitle_('ControlZ')
+        self.window.setTitle_('ControlZ — Validation' if os.environ.get('CONTROLZ_DATA_DIR') else 'ControlZ')
         self.window.setMinSize_((940, 650))
         self.window.setReleasedWhenClosed_(False)
         self.window.setContentView_(self.web)

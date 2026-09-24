@@ -185,6 +185,22 @@ class Recovery:
                     self.checkpoint('preserved', session, step)
             elif not Path(p['backup']).is_file() or fingerprint(p['backup']) != p['displaced']:
                 raise ValueError('The preserved copy has changed; recovery needs review')
+        # Reuse a fully staged item after a crash, but only with persisted proof.
+        staging = step.get('staging')
+        if staging and os.path.lexists(staging) and p['operation'] in ('restore', 'mkdir'):
+            st = Path(staging).lstat()
+            proof = step.get('proof', {})
+            if (st.st_ino, st.st_dev) != (proof.get('inode'), proof.get('device')) or stat.S_ISLNK(st.st_mode):
+                raise ValueError('Staged recovery data was replaced; review is required')
+            if p['operation'] == 'restore':
+                if fingerprint(staging)['hash'] != p['source']:
+                    raise ValueError('Staged recovery contents failed verification')
+            elif not stat.S_ISDIR(st.st_mode) or any(Path(staging).iterdir()):
+                raise ValueError('Staged recovery folder changed')
+            move_no_replace(staging, p['target'])
+            self.checkpoint('published', session, step)
+            self._commit_step(session, step)
+            return
         if p['operation'] == 'move':
             fresh = h.plan(step['event_id'])
             if fresh['source'] != p['source'] or fresh['target'] != p['target']:
@@ -203,7 +219,7 @@ class Recovery:
             temp = '.controlz-stage-' + uuid.uuid4().hex
             try:
                 if p['operation'] == 'mkdir':
-                    os.mkdir(temp, mode=p['mode'], dir_fd=fd)
+                    os.mkdir(temp, mode=0o700, dir_fd=fd)
                     st = os.stat(temp, dir_fd=fd, follow_symlinks=False)
                     step['proof'] = {'inode': st.st_ino, 'device': st.st_dev}
                     step['staging'] = str(Path(p['target']).parent / temp)
@@ -258,6 +274,21 @@ class Recovery:
                     if self.h.event(step['event_id'])['done']:
                         raise ValueError('This item was recovered by a different operation')
                     self._apply(s, step)
+                for step in reversed(s['steps']):
+                    if step['plan']['operation'] == 'mkdir':
+                        target = Path(step['plan']['target'])
+                        if not self._published(step):
+                            raise ValueError('A restored folder changed identity before permissions were finalized')
+                        fd = parent_fd(target)
+                        try:
+                            directory = os.open(target.name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                            try:
+                                os.fchmod(directory, step['plan']['mode'])
+                                os.fsync(directory)
+                            finally:
+                                os.close(directory)
+                        finally:
+                            os.close(fd)
                 s['status'] = 'complete'
                 self.save(s)
             except Exception as e:

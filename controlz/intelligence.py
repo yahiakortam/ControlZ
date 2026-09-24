@@ -28,6 +28,10 @@ def summarize(events):
         if source in ('app', 'package'):
             verb = {'installed': 'appeared', 'removed': 'was removed', 'updated': 'changed version'}[kind.split('_')[-1]]
             title = f'{label} {verb}' if n == 1 else f'{n} {"apps" if source == "app" else "Homebrew packages"} {verb}'
+        if source == 'package' and kind == 'package_installed' and n > 1:
+            requested = [x['after']['name'] for x in items if x['after'].get('requested')]
+            if len(requested) == 1:
+                title = f'Homebrew recorded {requested[0]} and {n-1} dependency packages'
         if source == 'config':
             title = f'{n} shell/Git configuration {"file" if n == 1 else "files"} changed'
         dirs = [x['before'] for x in items if x['kind'] == 'deleted' and x['before']['dir']]

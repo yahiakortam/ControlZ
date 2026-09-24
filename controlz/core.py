@@ -11,7 +11,7 @@ import time
 import uuid
 from .storage import VersionStore, sync_dir
 
-EXCLUDED = {'.git', 'node_modules', '.venv', '__pycache__', '.DS_Store', '.Trash', 'Caches', '.env', '.ssh', '.aws', '.npmrc', '.pypirc', '.controlz-validation'}
+EXCLUDED = {'.git', 'node_modules', '.venv', '__pycache__', '.DS_Store', '.Trash', 'Caches', '.env', '.ssh', '.aws', '.npmrc', '.pypirc', '.controlz-validation', 'build', 'dist'}
 MAX_FILE = 32 * 1024 * 1024
 MAX_STORE = 2 * 1024 * 1024 * 1024
 
@@ -181,6 +181,9 @@ class History:
             finally:
                 self.progress.pop(str(root), None)
             self.db.execute('INSERT INTO roots VALUES (?,?)', (str(root), json.dumps(state)))
+            identity = [root.stat().st_dev, root.stat().st_ino]
+            self.settings['root:' + str(root)] = identity
+            self.db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('root:' + str(root), json.dumps(identity)))
             self.db.commit()
             self.update_coverage(str(root), state)
         return str(root)
@@ -196,23 +199,60 @@ class History:
         gaps = [v for v in files if not v.get('blob')]
         self.set_coverage(root, 'partial' if gaps else 'protected', f'{len(files) - len(gaps)} of {len(files)} eligible files captured' + (f'; {len(gaps)} recovery gaps' if gaps else ''))
 
-    def reconcile(self, root):
+    def scan_changes(self, root, old, paths):
+        """Reconcile affected directory subtrees; fall back to the root for coarse events."""
+        root_path = Path(root)
+        if not root_path.is_dir() or any(p.is_symlink() for p in [root_path, *root_path.parents]):
+            raise OSError('The watched root is unavailable or has become a symbolic link')
+        scopes = set()
+        for raw in paths:
+            path = Path(raw)
+            if not inside(path, root_path):
+                continue
+            # The parent owns the directory entry, so deletion and rename stay visible.
+            scope = path.parent if path != root_path else root_path
+            while scope != root_path and not scope.is_dir():
+                scope = scope.parent
+            scopes.add(scope)
+        scopes = {p for p in scopes if not any(q != p and inside(p, q) for q in scopes)}
+        if root_path in scopes or not scopes or len(scopes) > 64:
+            return self.scan(root_path, old)
+        new = dict(old)
+        for scope in scopes:
+            snapshot = self.scan(scope, old)
+            for key in list(new):
+                if Path(key) != scope and inside(Path(key), scope):
+                    del new[key]
+            new.update(snapshot)
+        return new
+
+    def reconcile(self, root, paths=None):
         with self.lock:
             if self.paused:
                 return
             row = self.db.execute('SELECT state FROM roots WHERE path=?', (root,)).fetchone()
             if not row:
                 return
-            old = json.loads(row[0])
+            old = {p: v for p, v in json.loads(row[0]).items()
+                   if not any(part in EXCLUDED or part.startswith(('.controlz-', '.env.'))
+                              for part in Path(p).relative_to(root).parts)}
             started = time.monotonic()
             try:
-                new = self.scan(Path(root), old)
+                root_stat = Path(root).stat()
+                identity = self.settings.get('root:' + root)
+                if identity and identity != [root_stat.st_dev, root_stat.st_ino]:
+                    raise OSError('The watched folder was replaced or a different volume is mounted. Re-enroll it after review.')
+                new = self.scan_changes(root, old, paths) if paths else self.scan(Path(root), old)
             except OSError as e:
                 self.warning = f'Cannot read {root}: {e}. Previous history is preserved.'
                 self.set_coverage(root, 'inaccessible', str(e))
                 return
             changes = self.diff(old, new)
             with self.db:
+                if not identity:
+                    identity = [root_stat.st_dev, root_stat.st_ino]
+                    self.settings['root:' + root] = identity
+                    self.db.execute('INSERT OR REPLACE INTO settings VALUES (?,?)', ('root:' + root, json.dumps(identity)))
                 self.record_changes(changes, root)
                 self.db.execute('UPDATE roots SET state=? WHERE path=?', (json.dumps(new), root))
             self.update_coverage(root, new)
@@ -308,6 +348,9 @@ class History:
                 raise ValueError('Recovery blocked: a path is now a symbolic link')
         if not r.is_dir():
             raise ValueError('The watched folder is unavailable')
+        identity = self.settings.get('root:' + str(r))
+        if identity and identity != [r.stat().st_dev, r.stat().st_ino]:
+            raise ValueError('The watched root has been replaced; recovery is blocked')
 
     def plan(self, event_id):
         with self.lock:
@@ -429,6 +472,7 @@ class History:
             return result
 
     def state(self):
+        from .intelligence import summarize
         with self.lock:
             events = self.events()
             coverage = [dict(path=r[0], status=r[1], detail=r[2], updated=r[3]) for r in self.db.execute('SELECT * FROM coverage ORDER BY path')]
@@ -444,5 +488,5 @@ class History:
                     'settings': self.options(), 'coverage': coverage, 'progress': self.progress.copy(),
                     'gaps': gaps[:100], 'metrics': dict(self.metrics), 'last_audit': self.settings.get('last_audit'),
                     'sessions': [json.loads(r[0]) for r in self.db.execute("SELECT data FROM sessions WHERE status IN ('running','interrupted','blocked') ORDER BY created DESC")],
-                    'actions': __import__('controlz.intelligence', fromlist=['summarize']).summarize(events),
+                    'actions': summarize(events),
                     'total_events': self.db.execute('SELECT count(*) FROM events').fetchone()[0]}

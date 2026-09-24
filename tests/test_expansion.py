@@ -280,6 +280,57 @@ r.execute(sys.argv[2])
         self.assertIn('Developer manifests', result['actions'][0]['evidence'])
         self.assertIn('not proof', result['note'])
 
+    def test_incremental_scan_preserves_unrelated_tree(self):
+        other = self.root / 'Other'
+        other.mkdir()
+        (other / 'untouched.txt').write_text('safe')
+        self.h.reconcile(str(self.root))
+        p = self.project / 'src/main.py'
+        p.write_text('changed')
+        scopes = []
+        original = self.h.scan
+        def scan(root, old):
+            scopes.append(root)
+            return original(root, old)
+        with patch.object(self.h, 'scan', side_effect=scan):
+            self.h.reconcile(str(self.root), [str(p)])
+        self.assertEqual(scopes, [p.parent])
+        self.assertFalse(any(e['kind']=='deleted' for e in self.h.events()))
+
+    def test_replaced_root_preserves_baseline(self):
+        self.root.rename(self.base / 'old-documents')
+        self.root.mkdir()
+        self.h.reconcile(str(self.root))
+        self.assertFalse(self.h.events())
+        self.assertIn('replaced', self.h.warning)
+
+    def test_readonly_folder_restored_with_children(self):
+        readonly = self.project / 'src'
+        readonly.chmod(0o555)
+        self.h.reconcile(str(self.root))
+        readonly.chmod(0o755)
+        action = self.deletion()
+        result = self.r.execute(self.r.preview_action(action)['id'])
+        self.assertEqual(result['status'], 'complete', result)
+        self.assert_project()
+        self.assertEqual(readonly.stat().st_mode & 0o777, 0o555)
+        readonly.chmod(0o755)
+
+    def test_crash_after_staging_reuses_known_copy(self):
+        action = self.deletion()
+        plan = self.r.preview_action(action)
+        def crash(stage, session, step):
+            if stage == 'staged' and step['plan']['operation']=='restore':
+                raise KeyboardInterrupt()
+        self.r.checkpoint = crash
+        with self.assertRaises(KeyboardInterrupt):
+            self.r.execute(plan['id'])
+        self.restart()
+        result = self.r.execute(plan['id'])
+        self.assertEqual(result['status'], 'complete', result)
+        self.assert_project()
+        self.assertFalse(list(self.project.rglob('.controlz-stage-*')))
+
     def test_legacy_database_migration(self):
         folder = self.base / 'legacy'
         folder.mkdir()
