@@ -1,0 +1,4 @@
+pyobjc-core==12.2.2
+pyobjc-framework-Cocoa==12.2.2
+pyobjc-framework-WebKit==12.2.2
+watchdog==6.0.0
