@@ -182,6 +182,7 @@ async function refresh() {
 async function preview(selection, reset = true) {
   if (planning) return;
   planning = true;
+  $('#restore-error').hidden = true;
   $('#confirm-restore').disabled = true;
   try {
     if (restoreSession?.status === 'preview') await api('cancel_session', {session:restoreSession.id});
@@ -196,7 +197,11 @@ async function preview(selection, reset = true) {
     $('#restore-note').textContent = 'Only captured items are included. Excluded files and uncaptured versions cannot be restored. Contents and basic permissions are recovered; extended metadata is not. Recovery progress is saved so interrupted actions can resume.';
     if (!$('#restore-dialog').open) $('#restore-dialog').showModal();
     $('#confirm-restore').disabled = false;
-  } catch (e) { toast(e.message); }
+  } catch (e) {
+    $('#restore-error').textContent = e.message;
+    $('#restore-error').hidden = false;
+    toast(e.message);
+  }
   finally { planning = false; }
 }
 async function cancelPreview() {
@@ -263,14 +268,15 @@ $('#storage-form').onsubmit = async e => {
   e.preventDefault();
   try {
     await api('configure', {values:{budget:Math.round(Number($('#storage-budget').value)*1024**3), max_file:Math.round(Number($('#file-limit').value)*1024**2), retention_days:Number($('#retention').value)}});
-    toast('Storage policy saved. Historical versions expire during scheduled maintenance.');
+    $('#policy-result').textContent = 'Storage policy saved. Historical versions expire during scheduled maintenance.';
     await refresh();
   } catch (e) { toast(e.message); }
 };
 $('#audit').onclick = async () => {
   $('#audit').disabled = true;
-  try { const r = await api('audit'); toast(`${r.checked} versions verified; ${r.failures.length} integrity failures.`); await refresh(); }
-  catch (e) { toast(e.message); }
+  $('#audit-result').textContent = 'Verifying stored recovery contents…';
+  try { const r = await api('audit'); $('#audit-result').textContent = `${r.checked} versions verified; ${r.failures.length} integrity failures.`; await refresh(); }
+  catch (e) { $('#audit-result').textContent = e.message; }
   finally { $('#audit').disabled = false; }
 };
 $('#close-settings').onclick = () => $('#settings-dialog').close();
