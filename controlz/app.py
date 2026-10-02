@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import threading
+import shlex
+import subprocess
 import sys
 
 import objc
@@ -20,6 +22,7 @@ from .coverage import discover
 from .recovery import Recovery
 from .intelligence import compare, investigate
 from .sources import Sources
+from .runs import Runs
 
 HOME = Path(os.environ.get('CONTROLZ_DATA_DIR', str(Path.home() / 'Library/Application Support/ControlZ')))
 
@@ -28,6 +31,7 @@ class Delegate(NSObject):
     def applicationDidFinishLaunching_(self, notification):
         self.history = History(HOME)
         self.recovery = Recovery(self.history)
+        self.runs = Runs(HOME)
         self.cached_state = self.history.state()
         self.enrollment = {}
         self.discovery_home = os.environ.get('CONTROLZ_DISCOVERY_HOME')
@@ -98,7 +102,7 @@ class Delegate(NSObject):
     def about_(self, sender):
         alert = NSAlert.alloc().init()
         alert.setMessageText_('ControlZ')
-        alert.setInformativeText_('Your Mac, with a way back.\nLocal folder history and conservative recovery.\nVersion 0.2.0')
+        alert.setInformativeText_('Your Mac, with a way back.\nProtected project runs and local file recovery.\nVersion 0.3.0')
         alert.runModal()
 
     def applicationShouldTerminateAfterLastWindowClosed_(self, app):
@@ -114,12 +118,12 @@ class Delegate(NSObject):
         payload = json.loads(str(message.body()))
         request_id = payload['id']
         command = payload['command']
-        if command == 'choose':
+        if command in ('choose', 'run_prepare'):
             panel = NSOpenPanel.openPanel()
             panel.setCanChooseDirectories_(True)
             panel.setCanChooseFiles_(False)
             panel.setAllowsMultipleSelection_(False)
-            panel.setMessage_('Choose a folder to protect. ControlZ saves local copies of eligible files from this point forward.')
+            panel.setMessage_('Choose a project for this protected run. Eligible files are captured before launch.' if command == 'run_prepare' else 'Choose a folder to protect. ControlZ saves local copies of eligible files from this point forward.')
             if panel.runModal() != NSModalResponseOK:
                 self.reply(request_id, None, None)
                 return
@@ -142,6 +146,30 @@ class Delegate(NSObject):
                 with self.jobs:
                     if command == 'state':
                         result = self.read_state()
+                    elif command == 'run_prepare':
+                        result = self.runs.prepare(payload['path'], self.history.options())
+                    elif command == 'run_launch':
+                        result = self.launch_run(payload['run'], payload.get('agent', 'claude'))
+                    elif command == 'run_detail':
+                        result = self.runs.detail(payload['run'])
+                        try:
+                            self.runs.claude()
+                            result['claude_available'] = True
+                        except ValueError:
+                            result['claude_available'] = False
+                    elif command == 'run_finish':
+                        result = self.runs.finish(payload['run'])
+                    elif command == 'run_discard':
+                        self.runs.discard(payload['run'])
+                        result = True
+                    elif command == 'run_preview':
+                        result = self.runs.preview(payload['run'], payload['events'])
+                    elif command == 'run_recover':
+                        result = self.runs.recover(payload['run'], payload['session'])
+                    elif command == 'run_compare':
+                        result = self.runs.comparison(payload['run'], payload['event'])
+                    elif command == 'run_cancel':
+                        result = self.runs.cancel(payload['run'], payload['session'])
                     elif command == 'choose':
                         root = self.history.add_root(payload['path'])
                         self.monitor.watch(root)
@@ -202,7 +230,30 @@ class Delegate(NSObject):
         result = dict(self.cached_state)
         result['progress'] = dict(self.history.progress)
         result['enrollment'] = dict(self.enrollment)
+        result['runs'] = self.runs.list()
         return result
+
+    @objc.python_method
+    def launch_run(self, run_id, agent='claude'):
+        if self.runs.load(run_id)['status'] != 'ready':
+            raise ValueError('Only a ready run can be launched')
+        if agent not in ('claude', 'terminal'):
+            raise ValueError('Unsupported run agent')
+        if agent == 'claude':
+            self.runs.claude()
+        script = self.runs.folder(run_id) / 'Launch Protected Run.command'
+        lines = ['#!/bin/sh', 'umask 077']
+        for key in ('PYTHONHOME', 'PYTHONPATH', 'PYTHONNOUSERSITE'):
+            if key in os.environ:
+                lines.append('export ' + key + '=' + shlex.quote(os.environ[key]))
+        # Terminal starts in the same source/bundle environment as this app.
+        lines.append('export PYTHONPATH=' + shlex.quote(str(Path(__file__).resolve().parent.parent)))
+        command = [sys.executable, '-m', 'controlz.runs', '--home', str(HOME), 'execute', run_id, '--agent', agent]
+        lines.append('exec ' + shlex.join(command))
+        script.write_text('\n'.join(lines) + '\n')
+        script.chmod(0o700)
+        subprocess.run(['/usr/bin/open', '-a', 'Terminal', str(script)], check=True)
+        return True
 
     @objc.python_method
     def protect_mac(self, paths):

@@ -21,10 +21,11 @@ window.receive = ({id, result, error}) => {
   error ? p.reject(new Error(error)) : p.resolve(result);
 };
 let state = {events: [], roots: [], actions: [], coverage: [], sessions: [], gaps: [], metrics: {}, storage: 0, limit: 2 * 1024**3};
-let filter = 'all', view = 'timeline', expanded = new Set(), loading = false, stateSignature = '';
+let filter = 'all', view = 'runs', expanded = new Set(), loading = false, stateSignature = '';
 let theme = localStorage.getItem('theme') || 'system';
 let restoreSelection = null, restoreSession = null, planning = false;
 let investigation = null;
+let selectedRun = null, restoreRun = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const name = p => (p || '').split('/').pop();
 const bytes = n => n >= 1024**3 ? (n / 1024**3).toFixed(1) + ' GB' : n >= 1024**2 ? (n / 1024**2).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
@@ -140,17 +141,20 @@ function render() {
   $('#pause').textContent = state.paused ? '▷' : 'Ⅱ';
   $('#pause').title = state.paused ? 'Resume monitoring' : 'Pause monitoring';
   $('#warning').hidden = !state.warning;
-  $('#warning').textContent = state.warning;
+  $('#warning').textContent = state.warning ? 'Folder history: ' + state.warning : ''; 
   $('#progress-banner').hidden = !indexing;
   $('#progress-banner').innerHTML = `<b>Capturing your first recovery versions…</b><p>${esc(state.enrollment?.current || Object.keys(state.progress || {})[0] || '')}${state.enrollment?.total ? ` · ${state.enrollment.completed} of ${state.enrollment.total} folders finished` : ''}</p><p>You can keep using the app. A location is protected only after its baseline finishes.</p>`;
   const jobs = state.sessions || [];
   $('#recovery-jobs').hidden = !jobs.length;
   $('#recovery-jobs').innerHTML = '<b>Recovery needs attention</b>' + jobs.map(j => `<div class="job"><div>${j.steps.filter(s => s.status === 'complete').length} of ${j.steps.length} items restored<small>${esc(j.error || 'Interrupted before completion. Resume safely from the saved journal.')}${j.steps.filter(s => s.preserved).map(s => '<br>Current contents preserved at: ' + esc(s.plan.backup)).join('')}</small></div><button data-resume="${j.id}">Resume</button><button data-cancel-job="${j.id}">Dismiss</button></div>`).join('');
   $('#folders').innerHTML = state.roots.length ? state.roots.map(p => `<div class="folder" title="${esc(p)}"><span>▱</span><b>${esc(name(p))}</b><button data-remove="${esc(p)}" title="Stop watching this folder">×</button></div>`).join('') : '<p class="empty-folder">A little protection goes a long way.<br>Start with Protect this Mac.</p>';
+  $('#runs-panel').hidden = view !== 'runs';
+  $('.stats').hidden = view === 'runs';
+  if (view === 'runs') renderRuns();
   $('#overview').hidden = view !== 'overview';
   $('#coverage-panel').hidden = view !== 'coverage';
   $('#investigate-panel').hidden = view !== 'investigate';
-  $('#timeline-section').hidden = ['coverage','investigate'].includes(view);
+  $('#timeline-section').hidden = ['runs','coverage','investigate'].includes(view);
   $('#overview').innerHTML = `<h2>Room to experiment.</h2><p>${state.roots.length} monitored folders · ${r.length} captured actions with recovery information.</p><p>${bytes(state.storage)} of local, shared recovery storage.</p><div class="overview-grid"><div><label>Successfully recovered items</label><strong>${state.events.filter(e => e.done).length}</strong></div><div><label>App & package changes today</label><strong>${todays.filter(e => ['app','package'].includes(e.source)).length}</strong></div></div><p class="note">${state.total_events || 0} changes recorded. The timeline displays the latest 5,000 items; Investigate searches the selected historical window. All recovery plans are checked before execution.</p>`;
   if (view === 'coverage') renderCoverage();
   if (view === 'investigate' && investigation) $('#investigate-results').innerHTML = cards(investigation.actions);
@@ -163,9 +167,9 @@ function render() {
 function setView(next) {
   view = next;
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-  const names = {timeline:'Timeline', overview:'Overview', recovery:'Recoverable', coverage:'Protection', investigate:'Investigate'};
+  const names = {runs:'Protected runs', timeline:'Timeline', overview:'Overview', recovery:'Recoverable', coverage:'Protection', investigate:'Investigate'};
   $('#page-name').textContent = names[view];
-  $('#title').textContent = ({timeline:'Your Mac, with a way back.',overview:'A calmer view of your Mac.',recovery:'A way back, when you need it.',coverage:'Confidence starts with coverage.',investigate:'Find the change that matters.'})[view];
+  $('#title').textContent = ({runs:'Let it work. Keep a way back.',timeline:'Your Mac, with a way back.',overview:'A calmer view of your Mac.',recovery:'A way back, when you need it.',coverage:'Confidence starts with coverage.',investigate:'Find the change that matters.'})[view];
   render();
 }
 async function refresh() {
@@ -185,12 +189,14 @@ async function preview(selection, reset = true) {
   $('#restore-error').hidden = true;
   $('#confirm-restore').disabled = true;
   try {
-    if (restoreSession?.status === 'preview') await api('cancel_session', {session:restoreSession.id});
+    if (restoreSession?.status === 'preview') await api(restoreRun ? 'run_cancel' : 'cancel_session', {session:restoreSession.id, run:restoreRun});
+    restoreRun = selection.run || null;
     restoreSession = null;
     restoreSelection = selection;
     if (reset) $('#replace-original').checked = false;
+    $('#replace-original').closest('label').hidden = Boolean(restoreRun);
     const replace = $('#replace-original').checked;
-    const plan = selection.action ? await api('preview_action', {action:selection.action, replace}) : await api('preview_events', {events:selection.events, replace});
+    const plan = restoreRun ? await api('run_preview', {run:restoreRun, events:selection.events}) : selection.action ? await api('preview_action', {action:selection.action, replace}) : await api('preview_events', {events:selection.events, replace});
     restoreSession = plan;
     $('#restore-explanation').textContent = `${plan.steps.length} ${plan.steps.length === 1 ? 'item' : 'items'} · ${bytes(plan.bytes)} of captured file contents. Review every destination before continuing.`;
     $('#restore-steps').innerHTML = plan.steps.map(s => `<div class="plan-item"><label>${s.plan.operation === 'move' ? 'MOVE BACK TO' : s.plan.operation === 'mkdir' ? 'RECREATE FOLDER' : 'RESTORE TO'}</label><code>${esc(s.plan.target)}</code>${s.plan.backup ? `<p>Preserve current file at:</p><code>${esc(s.plan.backup)}</code>` : ''}</div>`).join('');
@@ -208,12 +214,12 @@ async function cancelPreview() {
   $('#restore-dialog').close();
   if (restoreSession?.status === 'preview') {
     const id = restoreSession.id; restoreSession = null;
-    try { await api('cancel_session', {session:id}); } catch (e) { toast(e.message); }
+    try { await api(restoreRun ? 'run_cancel' : 'cancel_session', {session:id, run:restoreRun}); } catch (e) { toast(e.message); }
   }
 }
-async function execute(session) {
+async function execute(session, run = null) {
   try {
-    const result = await api('execute_session', {session});
+    const result = await api(run ? 'run_recover' : 'execute_session', {session, run});
     if (restoreSession?.id === session) restoreSession = result;
     toast(result.status === 'complete' ? `Recovered ${result.steps.length} items successfully.` : `Recovery paused safely: ${result.error}`);
     await refresh();
@@ -251,7 +257,7 @@ document.addEventListener('click', async event => {
 });
 $('#search').addEventListener('input', render);
 document.addEventListener('keydown', e => { if (e.metaKey && e.key === 'k') { e.preventDefault(); $('#search').focus(); } });
-$('#protect').onclick = discoverMac;
+$('#protect').onclick = startRun;
 ['#add-folder','#add-small'].forEach(s => $(s).onclick = protectFolder);
 $('#confirm-protect').onclick = enroll;
 $('#cancel-protect').onclick = () => $('#protect-dialog').close();
@@ -287,7 +293,8 @@ $('#confirm-restore').onclick = async () => {
   if (!restoreSession) return;
   $('#confirm-restore').disabled = true;
   $('#restore-dialog').close();
-  await execute(restoreSession.id);
+  await execute(restoreSession.id, restoreRun);
+  if (restoreRun) await showRun(restoreRun);
 };
 $('#close-diff').onclick = () => $('#diff-dialog').close();
 const localDateTime = d => new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,16);
@@ -309,4 +316,88 @@ function setTheme() {
 }
 $('#theme').onclick = () => { theme = ({system:'dark', dark:'light', light:'system'})[theme]; setTheme(); };
 $('#filters').insertAdjacentHTML('beforeend', '<button data-filter="system">Apps & environment</button>');
-setTheme(); render(); refresh(); setInterval(refresh, 2500);
+setTheme(); setView('runs'); refresh(); setInterval(refresh, 2500);
+
+
+function renderRuns() {
+  const runs = state.runs || [];
+  $('#runs-panel').innerHTML = `<div class="run-intro"><div><div class="eyebrow">A CLEAR START. A SAFER RETURN.</div><h2>One task. A saved starting point.</h2><p>Capture your project before your agent starts. When you exit the agent, review the changes together and recover selected files.</p></div><span class="run-orbit">↶</span></div><div class="run-steps"><span><b>01</b> Save the baseline</span><span><b>02</b> Work in Terminal</span><span><b>03</b> Review & recover</span></div><p class="coverage-note">Recover eligible project files. External actions and excluded files stay outside protection.</p><div class="timeline-title"><h2>Recent runs <span>${runs.length}</span></h2><button data-start-run>＋ New run</button></div>${runs.length ? runs.map(r => `<article class="run-card"><div class="event-icon modified">▷</div><div class="run-copy"><h3>${esc(name(r.root))}</h3><p>${esc(r.agent)} · ${esc(new Date(r.created*1000).toLocaleString())}</p><small>${esc(r.root)}</small>${r.error ? `<small class="run-warning">${esc(r.error)}</small>` : ''}<small>${r.status === 'review' ? `${r.count} net changes · ${bytes(r.storage || 0)} saved` : r.busy ? 'Terminal runner is active. Exit the agent to finish capture.' : r.status === 'ready' ? 'Baseline ready. Review coverage and launch in Terminal.' : 'Open for details and next steps.'}</small></div><span class="status-pill">${esc(r.status === 'review' ? 'Ready to review' : r.status)}</span><button data-run="${r.id}">${r.status === 'review' ? 'Review changes' : 'Open run'}</button></article>`).join('') : '<div class="empty"><div class="empty-icon">↶</div><h2>Give your next task a starting point.</h2><p>Choose a project. We’ll verify its baseline before opening a protected Terminal session.</p><button class="primary" data-start-run>Start protected run</button></div>'}<p class="coverage-note">Run recovery copies are retained until you explicitly discard the run. They use a separate budget equal to your configured storage budget, with up to 512 MB per run. Folder history retention does not remove run copies.</p>`;
+}
+async function startRun() {
+  $('#protect').disabled = true;
+  try {
+    toast('Choose a project. ControlZ will verify its eligible files before launch.');
+    const r = await api('run_prepare');
+    if (r) { await refresh(); await showRun(r.id); }
+  } catch (e) { toast(e.message); await refresh(); }
+  finally { $('#protect').disabled = false; }
+}
+async function showRun(id) {
+  try {
+    const r = await api('run_detail', {run:id});
+    selectedRun = r;
+    $('#run-title').textContent = name(r.root);
+    $('#run-error').hidden = true;
+    const review = r.status === 'review';
+    $('#run-content').innerHTML = `<p class="run-path">${esc(r.root)}</p><p class="note">Local project files · New files are kept · Later edits need review</p><details><summary>Coverage & limits</summary><p class="note">${esc(r.limitations)} Folder monitoring’s pause button does not pause this run.</p></details>${r.error ? `<p class="run-warning">${esc(r.error)}</p>` : ''}${review ? `<h3>Changes during this run</h3><p class="note">Select files to recover. Later edits are blocked for review. Renamed paths appear as deleted + created; the new path is kept.</p>${r.truncated ? '<p class="run-warning">Showing the newest 20,000 items. Narrow recovery to the visible selection.</p>' : ''}${r.sessions.map(s => `<div class="job"><div>Interrupted recovery<small>${esc(s.error)}</small></div><button data-run-resume="${s.id}" data-run-id="${id}">Resume</button></div>`).join('')}<div class="run-events">${r.events.map(e => `<div class="run-event"><input aria-label="Select ${esc((e.before || e.after).path)}" type="checkbox" value="${e.id}" ${e.recovery_status === 'ready' ? 'checked' : 'disabled'}><div><b>${esc((e.before || e.after).path.slice(r.root.length+1))}</b><small>${esc(e.kind)} · ${esc(e.recovery_status)}</small><small>${esc(e.recovery_note)}</small>${e.result ? `<small>Restored: ${esc(e.result)}</small>` : ''}</div>${!(e.before || e.after).dir ? `<button data-run-compare="${e.id}" data-run-id="${id}">Compare</button>` : ''}</div>`).join('') || '<p class="note">No net changes to eligible files were captured.</p>'}</div>` : `<h3>${r.files || 0} eligible files captured</h3>${r.status === 'ready' ? `<label class="run-agent-label">Run with<select id="run-agent"><option value="claude" ${r.claude_available ? '' : 'disabled'}>Claude Code${r.claude_available ? '' : ' — not installed'}</option><option value="terminal" ${r.claude_available ? '' : 'selected'}>Protected Terminal</option></select></label><p class="note">Protected Terminal opens a shell in this project. Run your agent or commands there, then type exit to finish. Claude Code requires its own installation and sign-in.</p>` : ''}<p>${r.excluded_count || 0} excluded paths · ${bytes(r.storage || 0)} stored</p><details><summary>Review excluded paths</summary>${(r.exclusions || []).map(x => `<p class="note">${esc(x.path)}<br>${esc(x.reason)}</p>`).join('') || '<p class="note">No excluded paths found in the initial scan.</p>'}</details><p class="note">The baseline is refreshed immediately before launch. Leave the agent’s normal permission checks enabled. Exit the agent or protected shell to finish the run; stop any background commands it starts before reviewing recovery.</p>`}<div class="run-secondary">${!r.busy && ['running','capturing','finalizing','capture_failed'].includes(r.status) ? '<button data-finish-run>Finalize interrupted run</button>' : ''}${!r.busy && ['ready','review','failed'].includes(r.status) ? '<button data-discard-run>Discard run and recovery copies…</button>' : ''}</div>`;
+    $('#run-primary').textContent = review ? 'Preview selected recovery' : 'Open protected run';
+    $('#run-primary').disabled = !review && r.status !== 'ready';
+    $('#run-primary').hidden = !review && r.status !== 'ready';
+    if (!$('#run-dialog').open) $('#run-dialog').showModal();
+  } catch (e) { toast(e.message); }
+}
+$('#close-run').onclick = () => $('#run-dialog').close();
+$('#run-primary').onclick = async () => {
+  const r = selectedRun;
+  $('#run-primary').disabled = true;
+  try {
+    if (r.status === 'ready') {
+      await api('run_launch', {run:r.id, agent:$('#run-agent').value});
+      $('#run-dialog').close();
+      toast('Terminal is opening. Exit the agent or protected shell when finished, then review this run.');
+    } else {
+      const ids = [...document.querySelectorAll('.run-events input:checked')].map(x => x.value);
+      if (!ids.length) throw new Error('Select at least one recoverable item.');
+      await preview({run:r.id, events:ids});
+    }
+    await refresh();
+  } catch (e) { $('#run-error').textContent = e.message; $('#run-error').hidden = false; }
+  finally { $('#run-primary').disabled = false; }
+};
+let runConfirmation = null;
+$('#run-confirm-cancel').onclick = () => $('#run-confirm').close();
+$('#run-confirm-go').onclick = async () => {
+  $('#run-confirm-go').disabled = true;
+  try {
+    await api(runConfirmation.command, {run:runConfirmation.id});
+    $('#run-confirm').close(); $('#run-dialog').close();
+    await refresh();
+    if (runConfirmation.command === 'run_finish') await showRun(runConfirmation.id);
+  } catch (e) { toast(e.message); }
+  finally { $('#run-confirm-go').disabled = false; }
+};
+document.addEventListener('click', async event => {
+  const b = event.target.closest('button');
+  if (!b) return;
+  try {
+    if (b.hasAttribute('data-start-run')) await startRun();
+    if (b.dataset.run) await showRun(b.dataset.run);
+    if (b.dataset.runCompare) {
+      const result = await api('run_compare', {run:b.dataset.runId, event:b.dataset.runCompare});
+      $('#diff-content').textContent = result.text;
+      $('#diff-dialog').showModal();
+    }
+    if (b.dataset.runResume) {
+      await execute(b.dataset.runResume, b.dataset.runId);
+      await showRun(b.dataset.runId);
+    }
+    if (b.hasAttribute('data-discard-run') || b.hasAttribute('data-finish-run')) {
+      const discard = b.hasAttribute('data-discard-run');
+      runConfirmation = {id:selectedRun.id, command:discard ? 'run_discard' : 'run_finish'};
+      $('#run-confirm-title').textContent = discard ? 'Discard this recovery history?' : 'Have all run processes stopped?';
+      $('#run-confirm-note').textContent = discard ? 'This permanently deletes this run’s saved versions and recovery journal. Your project files stay in place.' : 'Close the agent and stop its background commands first. ControlZ cannot prove detached processes have stopped. Finalizing compares the project now against the saved baseline, including any intervening human edits.';
+      $('#run-confirm-go').textContent = discard ? 'Discard recovery history' : 'Processes stopped — finalize';
+      $('#run-confirm').showModal();
+    }
+  } catch (e) { toast(e.message); }
+});

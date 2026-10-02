@@ -1,11 +1,23 @@
 # ControlZ
 
-**Your Mac, with a way back.** Native macOS history with local version storage,
-meaningful activity groups, and verified, resumable file recovery.
+**Let it work. Keep a way back.** ControlZ 0.3 adds protected project runs to
+its native macOS app, with verified baselines, before/after comparisons and
+conservative, resumable recovery. Existing folder history remains available.
 
 ## Use the app
 
-Open `dist/ControlZ.app`. Choose **Protect this Mac** to review automatically
+Open `dist/ControlZ.app`. Choose **Start protected run**, select a project, and
+review its baseline and exclusions. Launch **Claude Code** if installed, or
+**Protected Terminal** to run your preferred CLI agent or commands. Exit the agent
+(or type `exit` in the protected shell), then open **Review changes** in ControlZ.
+Select eligible changes, preview every destination, and confirm recovery.
+
+The runner operates independently of the app window. ControlZ does not install,
+authenticate, prompt, or bypass permissions for an agent. Keep background commands
+stopped before recovery. See [Protected runs](docs/PROTECTED_RUNS.md) for precise
+coverage, storage, interruption and attribution limits.
+
+For continuous folder history, open **Protection → Protect this Mac** to review automatically
 discovered Desktop, Documents, Downloads and project folders. Protection captures
 an initial baseline before marking eligible files protected. You can also add a
 specific folder. **Protection** shows indexing, inaccessible locations and recovery
@@ -23,6 +35,7 @@ for public distribution. No server, telemetry or cloud account is used.
 
 | Capability | Actual behavior |
 | --- | --- |
+| Protected runs | Verified project baseline before launch, net changes on exit, explicit exclusions, selected recovery and later-edit conflicts. No process attribution or sandbox guarantee. |
 | Protect this Mac | Bounded discovery of everyday folders and top-level projects; user reviews the coverage list before capture. It does not promise every file on every disk. |
 | Live history | FSEvents notifications with 0.8–4 second coalescing. Reconciles affected directory subtrees when possible, falling back to the root for coarse events. |
 | Meaningful actions | Durable groups of related operations, deleted project trees, bulk edits, app versions, package inventories, and developer-manifest evidence. Groups establish observation proximity, not a proven common cause. |

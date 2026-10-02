@@ -75,8 +75,9 @@ def move_no_replace(source, target):
 
 
 class Recovery:
-    def __init__(self, history):
+    def __init__(self, history, reconcile=True):
         self.h = history
+        self.reconcile_after = reconcile
 
     def save(self, session):
         with self.h.db:
@@ -294,8 +295,9 @@ class Recovery:
             except Exception as e:
                 s['status'], s['error'] = 'blocked', str(e)
                 self.save(s)
-            for root in {self.h.event(x['event_id'])['root'] for x in s['steps']}:
-                self.h.reconcile(root)
+            if self.reconcile_after:
+                for root in {self.h.event(x['event_id'])['root'] for x in s['steps']}:
+                    self.h.reconcile(root)
             return s
 
     def cancel(self, session_id):

@@ -155,6 +155,9 @@ class History:
             self.warning = str(e)
             return {**info, 'blob': None, 'reason': str(e)}
 
+    def excluded(self, path):
+        return path.name in EXCLUDED or path.name.startswith(('.controlz-', '.env.'))
+
     def scan(self, root, old):
         result = {}
         if any(p.is_symlink() for p in [root, *root.parents]):
@@ -163,7 +166,7 @@ class History:
             with os.scandir(folder) as entries:
                 for e in entries:
                     path = Path(e.path)
-                    if e.name in EXCLUDED or e.name.startswith(('.controlz-', '.env.')) or inside(path, self.home) or e.is_symlink():
+                    if self.excluded(path) or inside(path, self.home) or e.is_symlink():
                         continue
                     s = e.stat(follow_symlinks=False)
                     info = {'path': str(path), 'inode': s.st_ino, 'device': s.st_dev,

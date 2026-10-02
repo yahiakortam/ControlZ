@@ -1,4 +1,29 @@
-# Validation record — ControlZ 0.2
+# Validation record — ControlZ 0.3
+
+Validated October 2, 2026 on the local Mac.
+
+- **65 tests pass**, including 21 protected-run tests and the 44 existing recovery
+  tests. Real child processes mutate disposable projects and one exits abruptly
+  after publishing a restored file; a fresh process resumes successfully.
+- Native AppKit/WKWebView validation used a separate app bundle and private test
+  data. The folder picker captured three generated files, exposed runner choices,
+  and launched the independent protected Terminal runner.
+- A generated subprocess run deleted an untracked file and overwrote two files.
+  One received a later human edit. The UI disabled its recovery checkbox, showed
+  a correct text diff for another file, previewed exact destinations, and restored
+  the two selected items. Disk assertions verified both originals, the preserved
+  current version, and the untouched human edit.
+- Production 0.3 opens on Protected runs, preserving the existing Documents and
+  Downloads folder-history configuration. Existing large-file coverage gaps
+  remain visible; this release does not silently expand monitoring.
+- Claude Code is not installed in this environment. Its launch path is integrated
+  but a live authenticated Claude task was not tested. Protected Terminal launch
+  was verified; mutations were exercised with disposable subprocess fixtures.
+- No head-to-head competitor benchmark, process attribution, automatic merge,
+  security-isolation claim, or new long-duration battery test is implied.
+
+## Historical validation — ControlZ 0.2
+
 
 Validated on the development Mac, 2026-09-24. These results describe the tested
 workloads, not a guarantee of universal undo or long-term production reliability.
