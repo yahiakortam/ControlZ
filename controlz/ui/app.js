@@ -141,7 +141,7 @@ function render() {
   $('#pause').textContent = state.paused ? '▷' : 'Ⅱ';
   $('#pause').title = state.paused ? 'Resume monitoring' : 'Pause monitoring';
   $('#warning').hidden = !state.warning;
-  $('#warning').textContent = state.warning ? 'Folder history: ' + state.warning : ''; 
+  $('#warning').textContent = state.warning ? 'Folder history: ' + state.warning : '';
   $('#progress-banner').hidden = !indexing;
   $('#progress-banner').innerHTML = `<b>Capturing your first recovery versions…</b><p>${esc(state.enrollment?.current || Object.keys(state.progress || {})[0] || '')}${state.enrollment?.total ? ` · ${state.enrollment.completed} of ${state.enrollment.total} folders finished` : ''}</p><p>You can keep using the app. A location is protected only after its baseline finishes.</p>`;
   const jobs = state.sessions || [];
