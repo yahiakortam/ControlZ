@@ -1,5 +1,19 @@
 'use strict';
 const $ = s => document.querySelector(s);
+function icon(kind) {
+  const paths = {
+    undo:'<path d="M9 5 4 10l5 5M4 10h9a6 6 0 0 1 0 12" transform="translate(0 -3)"/>',
+    shield:'<path d="m12 3 8 3v5c0 5-4 8-8 10-4-2-8-5-8-10V6l8-3Z"/><path d="m8 12 3 3 5-6"/>',
+    terminal:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/>',
+    history:'<path d="M3 10a9 9 0 1 1 2 8M3 4v6h6m3-4v6l4 2"/>',
+    grid:'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+    search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
+    check:'<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>',
+    computer:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+    folder:'<path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3Z"/>'
+  };
+  return `<svg class="line-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[kind] || paths.shield}</svg>`;
+}
 const pending = new Map();
 let serial = 0;
 function api(command, args = {}) {
@@ -169,7 +183,8 @@ function setView(next) {
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
   const names = {runs:'Protected runs', timeline:'Timeline', overview:'Overview', recovery:'Recoverable', coverage:'Protection', investigate:'Investigate'};
   $('#page-name').textContent = names[view];
-  $('#title').textContent = ({runs:'Let it work. Keep a way back.',timeline:'Your Mac, with a way back.',overview:'A calmer view of your Mac.',recovery:'A way back, when you need it.',coverage:'Confidence starts with coverage.',investigate:'Find the change that matters.'})[view];
+  $('#title').textContent = ({runs:'Protected runs',timeline:'Your Mac, with a way back.',overview:'A calmer view of your Mac.',recovery:'A way back, when you need it.',coverage:'Confidence starts with coverage.',investigate:'Find the change that matters.'})[view];
+  $('#subtitle').textContent = view === 'runs' ? 'A clear starting point for whatever comes next.' : 'See what changed. Review the details. Find your way back.';
   render();
 }
 async function refresh() {
@@ -316,12 +331,18 @@ function setTheme() {
 }
 $('#theme').onclick = () => { theme = ({system:'dark', dark:'light', light:'system'})[theme]; setTheme(); };
 $('#filters').insertAdjacentHTML('beforeend', '<button data-filter="system">Apps & environment</button>');
+$('.brand-icon').innerHTML = icon('undo');
+$('.computer').innerHTML = icon('computer');
+$('.local > span').innerHTML = icon('shield');
+for (const [viewName, symbol] of Object.entries({runs:'terminal',timeline:'history',overview:'grid',recovery:'undo',coverage:'shield',investigate:'search'})) {
+  document.querySelector(`nav [data-view="${viewName}"] > span`).innerHTML = icon(symbol);
+}
 setTheme(); setView('runs'); refresh(); setInterval(refresh, 2500);
 
 
 function renderRuns() {
   const runs = state.runs || [];
-  $('#runs-panel').innerHTML = `<div class="run-intro"><div><div class="eyebrow">A CLEAR START. A SAFER RETURN.</div><h2>One task. A saved starting point.</h2><p>Capture your project before your agent starts. When you exit the agent, review the changes together and recover selected files.</p></div><span class="run-orbit">↶</span></div><div class="run-steps"><span><b>01</b> Save the baseline</span><span><b>02</b> Work in Terminal</span><span><b>03</b> Review & recover</span></div><p class="coverage-note">Recover eligible project files. External actions and excluded files stay outside protection.</p><div class="timeline-title"><h2>Recent runs <span>${runs.length}</span></h2><button data-start-run>＋ New run</button></div>${runs.length ? runs.map(r => `<article class="run-card"><div class="event-icon modified">▷</div><div class="run-copy"><h3>${esc(name(r.root))}</h3><p>${esc(r.agent)} · ${esc(new Date(r.created*1000).toLocaleString())}</p><small>${esc(r.root)}</small>${r.error ? `<small class="run-warning">${esc(r.error)}</small>` : ''}<small>${r.status === 'review' ? `${r.count} net changes · ${bytes(r.storage || 0)} saved` : r.busy ? 'Terminal runner is active. Exit the agent to finish capture.' : r.status === 'ready' ? 'Baseline ready. Review coverage and launch in Terminal.' : 'Open for details and next steps.'}</small></div><span class="status-pill">${esc(r.status === 'review' ? 'Ready to review' : r.status)}</span><button data-run="${r.id}">${r.status === 'review' ? 'Review changes' : 'Open run'}</button></article>`).join('') : '<div class="empty"><div class="empty-icon">↶</div><h2>Give your next task a starting point.</h2><p>Choose a project. We’ll verify its baseline before opening a protected Terminal session.</p><button class="primary" data-start-run>Start protected run</button></div>'}<p class="coverage-note">Run recovery copies are retained until you explicitly discard the run. They use a separate budget equal to your configured storage budget, with up to 512 MB per run. Folder history retention does not remove run copies.</p>`;
+  $('#runs-panel').innerHTML = `<section class="run-intro"><div class="hero-copy"><div class="eyebrow">CONFIDENCE TO CREATE</div><h2>A little freedom.<br>A way back.</h2><p>A saved starting point for your next project task.<br>Work freely, then review what changed.</p><div class="hero-label">${icon('shield')} Local files. Thoughtful recovery.</div></div><div class="run-art" aria-hidden="true"><div class="art-orbit"></div><div class="art-sheet back"></div><div class="art-sheet front"><span></span><span></span><span></span><div class="art-return">${icon('undo')}</div></div></div><div class="run-steps"><div><b>01</b><span>Capture<small>Save your starting point</small></span></div><div><b>02</b><span>Create<small>Work in your terminal</small></span></div><div><b>03</b><span>Recover<small>Review before restoring</small></span></div></section><div class="timeline-title run-list-heading"><h2>Recent runs <span>${runs.length}</span></h2><span class="section-caption">Your work, with history</span></div>${runs.length ? runs.map(r => `<article class="run-card"><div class="event-icon">${icon('terminal')}</div><div class="run-copy"><h3>${esc(name(r.root))}</h3><p>${esc(r.agent)} <span class="separator">·</span> ${esc(new Date(r.created*1000).toLocaleString())}</p><small class="run-location" title="${esc(r.root)}">${esc(r.root)}</small>${r.error ? `<small class="run-warning">${esc(r.error)}</small>` : ''}<small>${r.status === 'review' ? `${r.count} net changes · ${bytes(r.storage || 0)} saved` : r.busy ? 'Active in Terminal. Exit the agent to finish.' : r.status === 'ready' ? 'Baseline ready to launch.' : 'Open for details and next steps.'}</small></div><span class="status-pill">${esc(r.status === 'review' ? 'Ready to review' : r.status)}</span><button data-run="${r.id}">${r.status === 'review' ? 'Review changes' : 'Open run'} <span aria-hidden="true">→</span></button></article>`).join('') : `<div class="runs-empty"><div class="empty-mark">${icon('history')}</div><div><h3>Your next run starts here.</h3><p>Choose a project with <strong>Start protected run</strong> above.</p></div></div>`}<div class="run-assurances"><div>${icon('shield')}<span><b>Private by design</b><small>Recovery copies stay on this Mac.</small></span></div><div>${icon('check')}<span><b>You stay in control</b><small>Preview restores. Review conflicting edits.</small></span></div></div><details class="run-policy"><summary>Protection scope & storage</summary><p>Eligible local project files only. External actions and excluded files are outside protection. Copies remain until you discard the run. Run storage has a separate budget equal to your configured limit, with up to 512 MB per run.</p></details>`;
 }
 async function startRun() {
   $('#protect').disabled = true;
